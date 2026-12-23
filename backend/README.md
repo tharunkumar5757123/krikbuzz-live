@@ -7,7 +7,7 @@ The backend is a Node.js/Express API with MongoDB persistence and a native WebSo
 1. Use Node.js 18 or newer.
 2. From the repository root, run `npm --prefix backend install`.
 3. Copy `backend/.env.example` to `backend/.env` and set `MONGODB_URI` and a strong, private `JWT_SECRET`.
-4. Optionally set `GROQ_API_KEY` or `GEMINI_API_KEY` for AI commentary and chat moderation.
+4. Optionally set `GROQ_API_KEY` or `GEMINI_API_KEY` for AI commentary, chat moderation, and Ask intent classification. `AI_FALLBACK_PROVIDER` enables the other provider when its key is configured.
 5. Run `npm --prefix backend run dev`.
 
 The API listens on port 5000 by default. `GET /api/health` does not require MongoDB; match and account routes do. The `demo` match is created after MongoDB connects, and its simulator stores a ball every three seconds.
@@ -27,4 +27,4 @@ Public signup always creates a `fan`. To grant the admin role to a trusted accou
 - `src/realtime/websocket.js`: WebSocket fan-out and sequence replay.
 - `src/services/`: ball simulation/scoring, AI, and live commentary broadcasting.
 
-AI calls are made only from the backend. Ask-the-match statistics are computed from stored deliveries; unsupported questions receive an explicit refusal.
+AI calls are made only from the backend. Automatic commentary and user-triggered moderation/Ask requests share a bounded queue with deduplication and provider cooldowns. Provider cooldowns and circuit state are stored in MongoDB so restarts do not clear retry windows. When a circuit-open period expires, guarded retries resume; repeated failures or rate limits reopen the circuit. Ask-the-match statistics are computed from stored deliveries; unsupported questions receive an explicit refusal.

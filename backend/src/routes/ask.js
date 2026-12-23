@@ -1,6 +1,7 @@
 const express = require("express");
 const Ball = require("../models/ball");
 const { getScorecard } = require("../services/match");
+const { classifyMatchQuestion } = require("../services/ai");
 
 const router = express.Router();
 
@@ -16,11 +17,11 @@ router.post("/:id/ask", async (req, res, next) => {
       return scores;
     }, {});
     const highest = Object.entries(topScorer).sort((a, b) => b[1] - a[1])[0];
-    const lowerQuestion = question.toLowerCase();
-    if (/(top scorer|most runs|highest scorer)/.test(lowerQuestion)) {
+    const intent = await classifyMatchQuestion(question);
+    if (intent === "TOP_SCORER") {
       return res.json({ answer: `${highest[0]} is the top scorer with ${highest[1]} runs in the stored ball data.` });
     }
-    if (/\b(score|runs|wickets|overs|run rate)\b/.test(lowerQuestion)) {
+    if (intent === "SCORE") {
       const scorecard = await getScorecard(req.params.id);
       const current = scorecard.inningsScores.at(-1);
       return res.json({

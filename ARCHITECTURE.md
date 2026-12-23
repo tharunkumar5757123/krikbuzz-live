@@ -2,13 +2,13 @@
 
 ## Current scope
 
-The project currently contains a working backend foundation and an untouched React/Vite starter. The frontend match centre, deployment, multi-instance scaling, and end-to-end verification against a real MongoDB instance are not complete.
+The project contains a backend foundation and a responsive React/Tailwind match centre connected to its API. Deployment, multi-instance scaling, and full end-to-end verification are not complete.
 
 ## Component diagram
 
 ```mermaid
 flowchart LR
-    Browser[React client - starter only] -->|HTTP /api| Express[Express API]
+    Browser[React and Tailwind match centre] -->|HTTP /api| Express[Express API]
     Browser <-->|WebSocket /ws| Hub[Native WebSocket hub]
     Express --> Auth[JWT auth and role middleware]
     Express --> Services[Match, prediction, chat, Ask services]
@@ -57,7 +57,8 @@ Scorecards are derived from delivery history. Overs count legal deliveries only;
 
 - Commentary prompts contain only the persisted delivery fields. The ball is broadcast before the AI request; provider failure results in deterministic fallback commentary.
 - Provider HTTP 429 responses trigger a cooldown using the provider's retry/reset headers (60 seconds if none are supplied). Ball commentary falls back during cooldown; chat moderation returns HTTP 503 when its configured AI provider is unavailable.
-- Ask-the-match computes supported statistics from stored balls (top scorer and current innings score). It does not use a language model to invent statistics and refuses unsupported questions.
+- A bounded priority queue serializes provider calls. Identical pending and recently completed commentary, moderation, and Ask requests are coalesced; repeated commentary contexts reuse cached output. User-triggered requests outrank automatic commentary. Requests are paced, retry/reset headers are honored, and provider cooldown/circuit state is persisted in MongoDB across restarts. When the circuit-open period expires, guarded retries resume; repeated failures or rate limits reopen the circuit.
+- Gemini can be enabled as an optional fallback provider. Ask uses AI only to classify intent; the server computes supported statistics from stored balls (top scorer and current innings score) and refuses unsupported questions.
 - AI keys are read only from backend environment variables. No key is committed or sent to the browser.
 
 ## Trade-offs and next steps
@@ -65,5 +66,5 @@ Scorecards are derived from delivery history. Overs count legal deliveries only;
 - **Single process:** WebSocket client lists, chat rate limits, and the simulator are process-local. Redis pub/sub and coordinated jobs are needed before horizontal scaling.
 - **Scorecard queries:** current scorecards are calculated from stored ball history; aggregation/caching and indexes should be revisited for a large match history.
 - **Prediction lock race:** current request validation checks the match counter and whether a ball exists for the over. A production multi-instance implementation should make over locking and prediction insertion transactional/atomic.
-- **AI quotas:** scoreboard delivery does not wait for AI. A provider outage can reduce generated commentary or block chat submissions while moderation cannot reach its provider.
+- **AI quotas:** scoreboard delivery does not wait for AI. A provider outage can reduce generated commentary or block chat submissions while moderation cannot reach its provider. Queue overflow uses commentary fallback or returns an explicit moderation-unavailable response.
 - **Next implementation work:** build the responsive React match centre, test MongoDB-backed auth and prediction edge cases, add automated contract tests, then load-test replay/fan-out before deployment.

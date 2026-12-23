@@ -1,32 +1,83 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { generateCommentary } = require("../src/services/ai");
+const { classifyMatchQuestion, generateCommentary, moderateChat } = require("../src/services/ai");
 
-test("Groq 429 falls back to local commentary and pauses further requests", async () => {
+test("AI queue deduplicates commentary and falls back from Groq during its retry window", async () => {
   const originalFetch = global.fetch;
   const originalWarn = console.warn;
-  const originalApiKey = process.env.GROQ_API_KEY;
-  const originalProvider = process.env.AI_PROVIDER;
-  let requestCount = 0;
-  global.fetch = async () => {
-    requestCount += 1;
-    return new Response("", { status: 429, headers: { "retry-after": "60" } });
+  const environment = [
+    "GROQ_API_KEY",
+    "GEMINI_API_KEY",
+    "AI_PROVIDER",
+    "AI_FALLBACK_PROVIDER",
+    "AI_MIN_INTERVAL_MS",
+    "AI_QUEUE_MAX",
+    "AI_FAILURE_BASE_MS",
+    "AI_MAX_FAILURES",
+    "AI_MAX_RATE_LIMITS"
+  ].map((key) => [key, process.env[key]]);
+  const requestUrls = [];
+  global.fetch = async (url, options) => {
+    requestUrls.push(String(url));
+    if (String(url).includes("groq.com")) {
+      return new Response("", { status: 429, headers: { "retry-after": "60" } });
+    }
+    const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    const reply = prompt.includes("Classify the question")
+      ? "TOP_SCORER"
+      : prompt.includes("Classify this fan-chat")
+        ? "ALLOW"
+        : "A controlled drive through the field.";
+    return new Response(
+      JSON.stringify({ candidates: [{ content: { parts: [{ text: reply }] } }] }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
   };
   console.warn = () => {};
   process.env.GROQ_API_KEY = "test-key";
+  process.env.GEMINI_API_KEY = "test-key";
   process.env.AI_PROVIDER = "groq";
+  process.env.AI_FALLBACK_PROVIDER = "gemini";
+  process.env.AI_MIN_INTERVAL_MS = "0";
+  process.env.AI_QUEUE_MAX = "50";
+  process.env.AI_FAILURE_BASE_MS = "0";
+  process.env.AI_MAX_FAILURES = "5";
+  process.env.AI_MAX_RATE_LIMITS = "3";
 
   try {
-    const ball = { innings: 1, over: 1, batterRuns: 1, runs: 1, extraType: null, wicket: false };
-    assert.equal(await generateCommentary(ball), "1 run from the delivery.");
-    assert.equal(await generateCommentary(ball), "1 run from the delivery.");
-    assert.equal(requestCount, 1);
+    const ball = { matchId: "demo", seq: 1, innings: 1, over: 1, batterRuns: 1, runs: 1, extraType: null, wicket: false };
+    const duplicateResults = await Promise.all([
+      generateCommentary(ball),
+      generateCommentary(ball)
+    ]);
+    assert.deepEqual(duplicateResults, [
+      "A controlled drive through the field.",
+      "A controlled drive through the field."
+    ]);
+    assert.equal(await generateCommentary(ball), "A controlled drive through the field.");
+
+    const nextBall = await generateCommentary({ ...ball, seq: 2 });
+    assert.equal(nextBall, "A controlled drive through the field.");
+    const [firstIntent, duplicateIntent] = await Promise.all([
+      classifyMatchQuestion("Who is the top scorer?"),
+      classifyMatchQuestion("Who is the top scorer?")
+    ]);
+    assert.equal(firstIntent, "TOP_SCORER");
+    assert.equal(duplicateIntent, "TOP_SCORER");
+    assert.equal(await classifyMatchQuestion("Who is the top scorer?"), "TOP_SCORER");
+    const moderationResults = await Promise.all([
+      moderateChat("Great shot!"),
+      moderateChat("Great shot!")
+    ]);
+    assert.deepEqual(moderationResults, [true, true]);
+    assert.equal(requestUrls.filter((url) => url.includes("groq.com")).length, 1);
+    assert.equal(requestUrls.filter((url) => url.includes("googleapis.com")).length, 3);
   } finally {
     global.fetch = originalFetch;
     console.warn = originalWarn;
-    if (originalApiKey === undefined) delete process.env.GROQ_API_KEY;
-    else process.env.GROQ_API_KEY = originalApiKey;
-    if (originalProvider === undefined) delete process.env.AI_PROVIDER;
-    else process.env.AI_PROVIDER = originalProvider;
+    for (const [key, value] of environment) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

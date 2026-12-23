@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { apiRequest, createMatchSocketUrl } from '../api'
+
+const BALL_HISTORY_LIMIT = 48
+
+function calculateInningsScore(previous, ball) {
+  const legalBalls = (previous?.legalBalls || 0) + (ball.legalBall ? 1 : 0)
+  const runs = (previous?.runs || 0) + ball.runs
+  const wickets = (previous?.wickets || 0) + (ball.wicket ? 1 : 0)
+  return {
+    innings: ball.innings,
+    battingTeam: ball.battingTeam,
+    runs,
+    wickets,
+    legalBalls,
+    overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+    runRate: legalBalls ? Number((runs / (legalBalls / 6)).toFixed(2)) : 0,
+  }
+}
+
+export function useLiveMatch(matchId = 'demo', refreshKey = 0) {
+  const [match, setMatch] = useState(null)
+  const [balls, setBalls] = useState([])
+  const [chatEvents, setChatEvents] = useState([])
+  const [connection, setConnection] = useState('connecting')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [localRefresh, setLocalRefresh] = useState(0)
+  const latestSequence = useRef(0)
+  const recoveryQueue = useRef(Promise.resolve())
+
+  const applyBall = useCallback((ball) => {
+    if (!Number.isSafeInteger(ball.seq) || ball.seq <= latestSequence.current) return
+    latestSequence.current = ball.seq
+
+    setBalls((current) => [...current, ball].slice(-BALL_HISTORY_LIMIT))
+    setMatch((current) => {
+      if (!current) return current
+      const scores = [...(current.inningsScores || [])]
+      const index = scores.findIndex((score) => score.innings === ball.innings)
+      scores[index < 0 ? scores.length : index] = calculateInningsScore(
+        index < 0 ? null : scores[index],
+        ball,
+      )
+      return { ...current, inningsScores: scores, latestBall: ball }
+    })
+  }, [])
+
+  const refresh = useCallback(() => {
+    setLocalRefresh((current) => current + 1)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    let socket
+    let reconnectTimer
+    let reconnectAttempt = 0
+
+    async function loadMatch() {
+      setLoading(true)
+      setError('')
+      setConnection('connecting')
+      latestSequence.current = 0
+
+      try {
+        const [matchList, ballData] = await Promise.all([
+          apiRequest('/matches'),
+          apiRequest(`/matches/${encodeURIComponent(matchId)}/balls?since=0`),
+        ])
+        if (!active) return
+        const selectedMatch = matchList.find((item) => item.matchId === matchId)
+        if (!selectedMatch) throw new Error('The demo match is not available yet.')
+
+        setMatch(selectedMatch)
+        setBalls(ballData.balls.slice(-BALL_HISTORY_LIMIT))
+        latestSequence.current = ballData.balls.at(-1)?.seq || 0
+        setLoading(false)
+        connect()
+      } catch (loadError) {
+        if (!active) return
+        setError(loadError.message)
+        setConnection('offline')
+        setLoading(false)
+      }
+    }
+
+    function receiveBall(ball) {
+      recoveryQueue.current = recoveryQueue.current.then(async () => {
+        if (!active || ball.seq <= latestSequence.current) return
+        if (latestSequence.current > 0 && ball.seq > latestSequence.current + 1) {
+          const recovery = await apiRequest(
+            `/matches/${encodeURIComponent(matchId)}/balls?since=${latestSequence.current}`,
+          )
+          recovery.balls.forEach(applyBall)
+          return
+        }
+        applyBall(ball)
+      }).catch((recoveryError) => {
+        if (active) setError(`Live feed catch-up failed: ${recoveryError.message}`)
+      })
+    }
+
+    function connect() {
+      if (!active) return
+      setConnection(reconnectAttempt === 0 ? 'connecting' : 'reconnecting')
+      socket = new WebSocket(createMatchSocketUrl(matchId, latestSequence.current))
+      socket.onopen = () => {
+        reconnectAttempt = 0
+        setError('')
+        setConnection('live')
+      }
+      socket.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data)
+          if (message.type === 'ball') receiveBall(message)
+          if (message.type === 'commentary') {
+            setBalls((current) => current.map((ball) => (
+              ball.seq === message.seq ? { ...ball, commentary: message.commentary } : ball
+            )))
+            setMatch((current) => current?.latestBall?.seq === message.seq
+              ? { ...current, latestBall: { ...current.latestBall, commentary: message.commentary } }
+              : current)
+          }
+          if (message.type === 'chat') {
+            setChatEvents((current) => [...current, message.chat].slice(-30))
+          }
+        } catch {
+          setError('A live update could not be read. Reconnecting to the match feed.')
+        }
+      }
+      socket.onclose = () => {
+        if (!active) return
+        setConnection('reconnecting')
+        reconnectAttempt += 1
+        const delay = Math.min(1000 * 2 ** Math.min(reconnectAttempt - 1, 4), 15_000)
+        reconnectTimer = window.setTimeout(connect, delay)
+      }
+      socket.onerror = () => socket.close()
+    }
+
+    loadMatch()
+    return () => {
+      active = false
+      window.clearTimeout(reconnectTimer)
+      if (socket && socket.readyState < WebSocket.CLOSING) socket.close()
+    }
+  }, [applyBall, localRefresh, matchId, refreshKey])
+
+  return { match, balls, chatEvents, connection, loading, error, refresh }
+}

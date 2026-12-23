@@ -20,9 +20,15 @@ router.post("/:id/predictions", authenticate, requireFan, async (req, res, next)
     }
     const match = await Match.findOne({ matchId: req.params.id }).select("innings legalBalls").lean();
     if (!match) return res.status(404).json({ error: "Match not found" });
-    const nextOver = Math.floor(match.legalBalls / 6) + 1;
+    const currentOver = Math.floor(match.legalBalls / 6) + 1;
+    const currentOverStarted = await Ball.exists({
+      matchId: req.params.id,
+      innings: match.innings,
+      over: currentOver
+    });
+    const nextOver = currentOver + (currentOverStarted ? 1 : 0);
     if (innings !== match.innings || over !== nextOver) {
-      return res.status(409).json({ error: "Predictions are only accepted for the next over" });
+      return res.status(409).json({ error: "Predictions are only accepted for the next unstarted over" });
     }
     if (await Ball.exists({ matchId: req.params.id, innings, over })) {
       return res.status(409).json({ error: "Predictions are locked once the over starts" });

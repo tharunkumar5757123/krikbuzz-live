@@ -1,16 +1,22 @@
-# React + Vite
+# Krikbuzz Live frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React/Vite client provides a responsive match centre connected to the backend REST API and native WebSocket endpoint. Tailwind CSS 4 provides the utility styling; component styles and reduced-motion animations live in `src/App.css`.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Start the backend on port 5000.
+2. Optionally copy `.env.example` to `.env` and set `VITE_API_URL` if the backend uses a different URL.
+3. From the repository root, install and start the frontend:
 
-## React Compiler
+   ```powershell
+   npm --prefix frontend install
+   npm --prefix frontend run dev
+   ```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Available scripts
 
-## Expanding the ESLint configuration
+- `npm --prefix frontend run dev` — start the Vite development server.
+- `npm --prefix frontend run build` — build the production assets.
+- `npm --prefix frontend run lint` — run ESLint.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The client loads the `demo` match, reconnects using its latest ball sequence, and provides sign-in/sign-up, over predictions, leaderboard, chat, and grounded Ask-the-match controls.
