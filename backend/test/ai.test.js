@@ -27,7 +27,13 @@ test("AI queue deduplicates commentary and falls back from Groq during its retry
       ? "TOP_SCORER"
       : prompt.includes("Classify this fan-chat")
         ? "ALLOW"
-        : "A controlled drive through the field.";
+        : prompt.includes('"wicket":true')
+          ? "A single adds one run from the bat."
+        : prompt.includes('"batterRuns":4')
+          ? "A wicket falls after one run."
+          : prompt.includes('"extraType":"wide"')
+            ? "One run from the delivery."
+            : "A single adds one run from the bat.";
     return new Response(
       JSON.stringify({ candidates: [{ content: { parts: [{ text: reply }] } }] }),
       { status: 200, headers: { "content-type": "application/json" } }
@@ -51,13 +57,39 @@ test("AI queue deduplicates commentary and falls back from Groq during its retry
       generateCommentary(ball)
     ]);
     assert.deepEqual(duplicateResults, [
-      "A controlled drive through the field.",
-      "A controlled drive through the field."
+      "A single adds one run from the bat.",
+      "A single adds one run from the bat."
     ]);
-    assert.equal(await generateCommentary(ball), "A controlled drive through the field.");
+    assert.equal(await generateCommentary(ball), "A single adds one run from the bat.");
 
     const nextBall = await generateCommentary({ ...ball, seq: 2 });
-    assert.equal(nextBall, "A controlled drive through the field.");
+    assert.equal(nextBall, "A single adds one run from the bat.");
+    assert.equal(
+      await generateCommentary({ ...ball, seq: 3, batterRuns: 4, runs: 4 }),
+      "The batter scores four runs with a boundary."
+    );
+    assert.equal(
+      await generateCommentary({
+        ...ball,
+        seq: 4,
+        batterRuns: 0,
+        runs: 1,
+        extraRuns: 1,
+        extraType: "wide",
+        legalBall: false
+      }),
+      "A wide adds one run and does not count as a legal delivery."
+    );
+    assert.equal(
+      await generateCommentary({
+        ...ball,
+        seq: 5,
+        batterRuns: 0,
+        runs: 0,
+        wicket: true
+      }),
+      "A wicket falls, and no runs are added."
+    );
     const [firstIntent, duplicateIntent] = await Promise.all([
       classifyMatchQuestion("Who is the top scorer?"),
       classifyMatchQuestion("Who is the top scorer?")
@@ -71,7 +103,7 @@ test("AI queue deduplicates commentary and falls back from Groq during its retry
     ]);
     assert.deepEqual(moderationResults, [true, true]);
     assert.equal(requestUrls.filter((url) => url.includes("groq.com")).length, 1);
-    assert.equal(requestUrls.filter((url) => url.includes("googleapis.com")).length, 3);
+    assert.equal(requestUrls.filter((url) => url.includes("googleapis.com")).length, 6);
   } finally {
     global.fetch = originalFetch;
     console.warn = originalWarn;

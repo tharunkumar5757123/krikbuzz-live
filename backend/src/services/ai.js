@@ -11,7 +11,7 @@ const providerRateLimits = { groq: 0, gemini: 0 };
 const providerNextRequestAt = { groq: 0, gemini: 0 };
 const providerDisabledUntil = { groq: 0, gemini: 0 };
 const loadedProviderStates = new Set();
-const providerTimeoutMs = 5000;
+const providerTimeoutMs = 10_000;
 const defaultRequestIntervalMs = 6500;
 const defaultQueueLimit = 50;
 const defaultFailureLimit = 5;
@@ -346,11 +346,38 @@ async function runWithFallback(request) {
   return null;
 }
 
+function commentaryOptions(ball) {
+  const numberWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+  const runs = ball.extraType ? ball.runs : ball.batterRuns;
+  const runsPhrase = runs === 0
+    ? "no runs"
+    : `${numberWords[runs] || runs} ${runs === 1 ? "run" : "runs"}`;
+
+  if (ball.wicket) {
+    const wicketLine = runs === 0
+      ? "A wicket falls, and no runs are added."
+      : `A wicket falls, and ${runsPhrase} ${runs === 1 ? "is" : "are"} added.`;
+    return [wicketLine];
+  }
+  if (ball.extraType) {
+    const extra = ball.extraType === "no-ball" ? "A no-ball" : "A wide";
+    return [`${extra} adds ${runsPhrase} and does not count as a legal delivery.`];
+  }
+  if (runs === 0) return ["No runs were added on the dot ball."];
+  if (runs === 1) return ["A single adds one run from the bat.", "The batter adds one run."];
+  if (runs === 4) return ["The batter scores four runs with a boundary.", "Four runs are scored from the delivery."];
+  if (runs === 6) return ["The batter scores six runs.", "Six runs are scored from the delivery."];
+  return [`The batter adds ${runsPhrase}.`, `${runsPhrase[0].toUpperCase()}${runsPhrase.slice(1)} are scored from the delivery.`];
+}
+
 function fallbackCommentary(ball) {
-  if (ball.wicket) return "Wicket! The batter is out.";
-  if (ball.extraType) return `${ball.extraType} ball; ${ball.runs} run${ball.runs === 1 ? "" : "s"} added.`;
-  if (ball.batterRuns === 0) return "A dot ball, with no runs added.";
-  return `${ball.batterRuns} run${ball.batterRuns === 1 ? "" : "s"} from the delivery.`;
+  return commentaryOptions(ball)[0];
+}
+
+function validateCommentary(answer, options) {
+  if (typeof answer !== "string") return null;
+  const text = answer.trim().replace(/^["']|["']$/g, "");
+  return options.find((option) => option.toLowerCase() === text.toLowerCase()) || null;
 }
 
 function generateCommentary(ball) {
@@ -362,14 +389,15 @@ function generateCommentary(ball) {
     extraType: ball.extraType,
     wicket: ball.wicket
   };
-  const prompt = `Write one short cricket commentary line using only this delivery data. Do not add player names, predictions, or match statistics. Data: ${JSON.stringify(details)}`;
+  const options = commentaryOptions(ball);
+  const groundedPrompt = `Choose exactly one line from this list and return it verbatim. Do not add any words or facts. Lines: ${JSON.stringify(options)} Delivery data: ${JSON.stringify(details)}`;
   const key = `commentary:${ball.matchId}:${hash(JSON.stringify(details))}`;
   return enqueueRequest(key, 0, async () => (
-    await runWithFallback({
-      geminiPrompt: prompt,
-      groqMessages: [{ role: "user", content: prompt }],
+    validateCommentary(await runWithFallback({
+      geminiPrompt: groundedPrompt,
+      groqMessages: [{ role: "user", content: groundedPrompt }],
       maxTokens: 50
-    }) || fallbackCommentary(ball)
+    }), options) || fallbackCommentary(ball)
   )).then((answer) => answer || fallbackCommentary(ball));
 }
 
@@ -388,6 +416,13 @@ function moderationRequest(text) {
   };
 }
 
+function moderationUnavailableError() {
+  const error = new Error("AI moderation is temporarily unavailable");
+  error.code = "AI_MODERATION_UNAVAILABLE";
+  error.statusCode = 503;
+  return error;
+}
+
 async function moderateChat(text) {
   const blockedTerms = (process.env.CHAT_BLOCKED_TERMS || "fuck,shit,bitch,asshole")
     .split(",")
@@ -395,19 +430,15 @@ async function moderateChat(text) {
     .filter(Boolean);
   const normalized = text.toLowerCase();
   if (blockedTerms.some((term) => normalized.includes(term))) return false;
-  if (!configuredProviders().length) return true;
+  if (!configuredProviders().length) throw moderationUnavailableError();
 
   const verdict = await enqueueRequest(
     `moderation:${hash(text)}`,
     1,
     () => runWithFallback(moderationRequest(text))
   );
-  if (verdict === null) {
-    const error = new Error("AI moderation is temporarily unavailable");
-    error.statusCode = 503;
-    throw error;
-  }
-  return /^ALLOW\b/i.test(verdict);
+  if (verdict === null) throw moderationUnavailableError();
+  return /^ALLOW$/i.test(verdict.trim());
 }
 
 function localQuestionIntent(question) {

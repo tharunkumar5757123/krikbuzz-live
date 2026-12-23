@@ -4,11 +4,21 @@ import { apiRequest } from '../api'
 
 function getNextOver(match, balls) {
   const innings = match?.innings || 1
+  const cycle = match?.cycle || 1
   const inningsScore = match?.inningsScores?.find((score) => score.innings === innings)
   const legalBalls = inningsScore?.legalBalls ?? match?.legalBalls ?? 0
   const currentOver = Math.floor(legalBalls / 6) + 1
-  const started = balls.some((ball) => ball.innings === innings && ball.over === currentOver)
-  return { innings, over: currentOver + (started ? 1 : 0) }
+  const started = balls.some((ball) => (
+    (ball.cycle ?? cycle) === cycle && ball.innings === innings && ball.over === currentOver
+  ))
+  const over = currentOver + (started ? 1 : 0)
+  const oversPerInnings = match?.oversPerInnings || 20
+  return {
+    cycle,
+    innings,
+    over,
+    complete: match?.status === 'complete' || over > oversPerInnings || legalBalls >= oversPerInnings * 6,
+  }
 }
 
 const buckets = [
@@ -19,7 +29,7 @@ const buckets = [
 
 export default function PredictionPanel({ match, balls, token, onNeedAuth, onPredictionSaved }) {
   const target = useMemo(() => getNextOver(match, balls), [balls, match])
-  const targetKey = `${target.innings}:${target.over}`
+  const targetKey = `${target.cycle}:${target.innings}:${target.over}`
   const [predictionState, setPredictionState] = useState({ key: '', selection: '', saved: false, pending: false, message: '', error: '' })
   const currentState = predictionState.key === targetKey
     ? predictionState
@@ -70,30 +80,42 @@ export default function PredictionPanel({ match, balls, token, onNeedAuth, onPre
       <div className="prediction-target">
         <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Predicting</span>
         <strong>Over {target.over}</strong>
-        <span className="target-innings">Innings {target.innings} · locks at first ball</span>
+        <span className="target-innings">
+          {target.complete
+            ? match.status === 'complete'
+              ? 'Match complete · predictions closed'
+              : `Innings ${target.innings} complete · predictions closed`
+            : `Innings ${target.innings} · locks at first ball`}
+        </span>
       </div>
 
       <form className="mt-4" onSubmit={submitPrediction}>
-        <fieldset disabled={saved || pending}>
-          <legend className="mb-2 text-xs font-semibold text-slate-400">Total runs in the over</legend>
-          <div className="grid grid-cols-3 gap-2">
-            {buckets.map((bucket) => (
-              <button
-                aria-pressed={selection === bucket.value}
-                className={`bucket-button ${selection === bucket.value ? 'bucket-selected' : ''}`}
-                key={bucket.value}
-                onClick={() => updatePrediction({ selection: bucket.value })}
-                type="button"
-              >
-                <strong>{bucket.label}</strong>
-                <span>{bucket.caption}</span>
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        {target.complete ? (
+          <p className="mt-4 text-sm text-slate-400" role="status">
+            Predictions reopen when the next innings begins.
+          </p>
+        ) : (
+          <fieldset disabled={saved || pending}>
+            <legend className="mb-2 text-xs font-semibold text-slate-400">Total runs in the over</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {buckets.map((bucket) => (
+                <button
+                  aria-pressed={selection === bucket.value}
+                  className={`bucket-button ${selection === bucket.value ? 'bucket-selected' : ''}`}
+                  key={bucket.value}
+                  onClick={() => updatePrediction({ selection: bucket.value })}
+                  type="button"
+                >
+                  <strong>{bucket.label}</strong>
+                  <span>{bucket.caption}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
         {error && <p className="form-error mt-3" role="alert">{error}</p>}
         {message && <p className="form-success mt-3" role="status"><Check size={15} />{message}</p>}
-        {!saved && (
+        {!saved && !target.complete && (
           <button
             className="button-primary mt-4 w-full justify-center"
             disabled={pending || (!selection && Boolean(token))}

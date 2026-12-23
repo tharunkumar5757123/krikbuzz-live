@@ -46,7 +46,7 @@ test("AI provider stops after the consecutive failure limit", async () => {
     }
     assert.equal(requestCount, 3);
     assert.equal(results.length, 4);
-    assert.ok(results.every((result) => result === "1 run from the delivery."));
+    assert.ok(results.every((result) => result === "A single adds one run from the bat."));
   } finally {
     global.fetch = originalFetch;
     console.warn = originalWarn;

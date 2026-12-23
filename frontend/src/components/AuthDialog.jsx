@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, LoaderCircle, LockKeyhole, Mail, UserRound, X } from 'lucide-react'
 import { apiRequest } from '../api'
 
@@ -9,7 +9,50 @@ export default function AuthDialog({ onClose, onAuthenticated }) {
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const dialogRef = useRef(null)
+  const onCloseRef = useRef(onClose)
   const signingUp = mode === 'signup'
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const previousFocus = document.activeElement
+    const focusableElements = () => Array.from(
+      dialog.querySelectorAll('button:not([disabled]), input:not([disabled])'),
+    )
+    const firstInput = dialog.querySelector('input')
+    const focusTarget = firstInput || focusableElements()[0]
+    if (focusTarget) focusTarget.focus()
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        onCloseRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+
+      const focusable = focusableElements()
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (!first || !last) return
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      if (previousFocus instanceof HTMLElement) previousFocus.focus()
+    }
+  }, [])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -38,8 +81,10 @@ export default function AuthDialog({ onClose, onAuthenticated }) {
     >
       <section
         aria-labelledby="auth-title"
+        aria-describedby="auth-description"
         aria-modal="true"
         className="relative w-full max-w-md rounded-[2rem] border border-white/10 bg-[#111821] p-6 shadow-2xl shadow-black/50 sm:p-8"
+        ref={dialogRef}
         role="dialog"
       >
         <button
@@ -57,7 +102,7 @@ export default function AuthDialog({ onClose, onAuthenticated }) {
         <h2 className="mt-2 text-3xl font-black tracking-tight text-white" id="auth-title">
           {signingUp ? 'Join the match.' : 'Welcome back.'}
         </h2>
-        <p className="mt-2 max-w-xs text-sm leading-6 text-slate-400">
+        <p className="mt-2 max-w-xs text-sm leading-6 text-slate-400" id="auth-description">
           Sign in to predict the next over and join the fan chat.
         </p>
 

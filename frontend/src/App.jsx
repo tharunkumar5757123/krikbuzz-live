@@ -24,7 +24,9 @@ function App() {
   const [reloadKey, setReloadKey] = useState(0)
   const [leaderboardRefresh, setLeaderboardRefresh] = useState(0)
   const { match, balls, chatEvents, connection, loading, error } = useLiveMatch('demo', reloadKey)
-  const latestBall = balls.at(-1) || match?.latestBall
+  const latestBall = [...balls].reverse().find((ball) => (
+    (ball.cycle ?? match?.cycle ?? 1) === (match?.cycle ?? 1)
+  )) || match?.latestBall
 
   function saveSession(authResult) {
     const nextSession = { token: authResult.token, user: authResult.user }
@@ -56,7 +58,13 @@ function App() {
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="hidden items-center gap-2 text-xs font-semibold text-slate-500 sm:flex">
               <Radio size={14} className={connection === 'live' ? 'text-lime-300' : ''} />
-              {connection === 'live' ? 'YOU’RE LIVE' : 'CONNECTING'}
+              {connection === 'live'
+                ? 'YOU’RE LIVE'
+                : connection === 'reconnecting'
+                  ? 'RECONNECTING'
+                  : connection === 'offline'
+                    ? 'OFFLINE'
+                    : 'CONNECTING'}
             </div>
             {session?.user ? (
               <div className="flex items-center gap-2">
@@ -116,23 +124,28 @@ function App() {
           <>
             <Scoreboard connection={connection} latestBall={latestBall} match={match} />
 
-            <div className="mt-6 grid gap-5 lg:grid-cols-12 lg:items-start">
-              <div className="space-y-5 lg:col-span-7">
+            <div className="mt-6 grid min-w-0 gap-5 lg:grid-cols-12 lg:items-start">
+              <div className="min-w-0 space-y-5 lg:col-span-7">
                 <div id="live-feed">
                   <BallFeed balls={balls} loading={loading} />
                 </div>
-                <AskMatch matchId={match.matchId} />
+                <AskMatch key={`ask-${match.matchId}:${match.cycle}`} matchId={match.matchId} />
               </div>
 
-              <aside aria-label="Fan match tools" className="space-y-5 lg:col-span-5">
+              <aside aria-label="Fan match tools" className="min-w-0 space-y-5 lg:col-span-5">
                 <PredictionPanel
                   balls={balls}
+                  key={`prediction-${match.matchId}:${match.cycle}`}
                   match={match}
                   onNeedAuth={() => setAuthOpen(true)}
                   onPredictionSaved={() => setLeaderboardRefresh((value) => value + 1)}
                   token={session?.token}
                 />
-                <Leaderboard matchId={match.matchId} refreshKey={leaderboardRefresh} />
+                <Leaderboard
+                  key={`leaderboard-${match.matchId}:${match.cycle}`}
+                  matchId={match.matchId}
+                  refreshKey={leaderboardRefresh}
+                />
                 <FanChat
                   chatEvents={chatEvents}
                   matchId={match.matchId}
@@ -160,7 +173,7 @@ function App() {
             <span className="brand-name">krikbuzz<span>live</span></span>
           </a>
           <p className="flex items-center gap-1.5"><ShieldCheck size={13} /> Built for fans. Powered by every ball.</p>
-          <span>DEMO MATCH · {match?.matchId || '—'}</span>
+          <span>DEMO MATCH · {match?.matchId || '—'} · CYCLE {match?.cycle || '—'}</span>
         </footer>
       </main>
 

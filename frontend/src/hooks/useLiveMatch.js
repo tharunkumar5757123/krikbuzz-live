@@ -36,13 +36,51 @@ export function useLiveMatch(matchId = 'demo', refreshKey = 0) {
     setBalls((current) => [...current, ball].slice(-BALL_HISTORY_LIMIT))
     setMatch((current) => {
       if (!current) return current
-      const scores = [...(current.inningsScores || [])]
+      const cycle = Number.isInteger(ball.cycle) ? ball.cycle : current.cycle || 1
+      if (cycle < (current.cycle || 1)) return current
+      const startsNewCycle = cycle > (current.cycle || 1)
+      const scores = startsNewCycle ? [] : [...(current.inningsScores || [])]
       const index = scores.findIndex((score) => score.innings === ball.innings)
       scores[index < 0 ? scores.length : index] = calculateInningsScore(
         index < 0 ? null : scores[index],
         ball,
       )
-      return { ...current, inningsScores: scores, latestBall: ball }
+      const nextInnings = ball.innings + 1
+      if (
+        ball.inningsEnded &&
+        !ball.matchEnded &&
+        !scores.some((score) => score.innings === nextInnings)
+      ) {
+        const teams = current.teams || []
+        scores.push({
+          innings: nextInnings,
+          battingTeam: teams.length ? teams[(nextInnings - 1) % teams.length] : null,
+          runs: 0,
+          wickets: 0,
+          legalBalls: 0,
+          overs: '0.0',
+          runRate: 0,
+        })
+      }
+      const activeScore = scores.find((score) => score.innings === ball.innings)
+      return {
+        ...current,
+        cycle,
+        innings: ball.inningsEnded && !ball.matchEnded
+          ? nextInnings
+          : Math.max(current.innings || 1, ball.innings),
+        status: ball.matchEnded ? 'complete' : 'live',
+        inningsRuns: activeScore?.runs || 0,
+        firstInningsScore: startsNewCycle ? null : ball.firstInningsScore ?? current.firstInningsScore ?? null,
+        target: startsNewCycle ? null : ball.target ?? current.target ?? null,
+        winner: ball.matchEnded ? ball.winner ?? null : startsNewCycle ? null : current.winner ?? null,
+        result: ball.matchEnded ? ball.result ?? null : startsNewCycle ? null : current.result ?? null,
+        lastResultCycle: ball.lastResultCycle ?? (startsNewCycle ? current.cycle : current.lastResultCycle ?? null),
+        lastWinner: ball.lastWinner ?? (startsNewCycle ? current.winner : current.lastWinner ?? null),
+        lastResult: ball.lastResult ?? (startsNewCycle ? current.result : current.lastResult ?? null),
+        inningsScores: scores,
+        latestBall: ball,
+      }
     })
   }, [])
 

@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const predictionSchema = new mongoose.Schema(
   {
     matchId: { type: String, required: true },
+    cycle: { type: Number, required: true, default: 1, min: 0 },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     innings: { type: Number, required: true },
     over: { type: Number, required: true },
@@ -12,6 +13,9 @@ const predictionSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
-predictionSchema.index({ matchId: 1, userId: 1, innings: 1, over: 1 }, { unique: true });
+predictionSchema.index(
+  { matchId: 1, cycle: 1, userId: 1, innings: 1, over: 1 },
+  { unique: true }
+);
 
 module.exports = mongoose.model("Prediction", predictionSchema);

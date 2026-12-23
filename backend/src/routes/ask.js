@@ -1,5 +1,6 @@
 const express = require("express");
 const Ball = require("../models/ball");
+const Match = require("../models/match");
 const { getScorecard } = require("../services/match");
 const { classifyMatchQuestion } = require("../services/ai");
 
@@ -9,8 +10,9 @@ router.post("/:id/ask", async (req, res, next) => {
   try {
     const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
     if (!question) return res.status(400).json({ error: "question is required" });
-    const balls = await Ball.find({ matchId: req.params.id }).lean();
-    if (balls.length === 0) return res.json({ answer: "I don't have match data to answer that yet." });
+    const match = await Match.findOne({ matchId: req.params.id }).select("cycle").lean();
+    const cycle = match?.cycle || 1;
+    const balls = await Ball.find({ matchId: req.params.id, cycle }).lean();
 
     const topScorer = balls.reduce((scores, ball) => {
       scores[ball.batsman] = (scores[ball.batsman] || 0) + ball.batterRuns;
@@ -18,7 +20,11 @@ router.post("/:id/ask", async (req, res, next) => {
     }, {});
     const highest = Object.entries(topScorer).sort((a, b) => b[1] - a[1])[0];
     const intent = await classifyMatchQuestion(question);
+    if (balls.length === 0 && cycle === 1) {
+      return res.json({ answer: "I don't have match data to answer that yet." });
+    }
     if (intent === "TOP_SCORER") {
+      if (!highest) return res.json({ answer: "I don't have match data to answer that yet." });
       return res.json({ answer: `${highest[0]} is the top scorer with ${highest[1]} runs in the stored ball data.` });
     }
     if (intent === "SCORE") {

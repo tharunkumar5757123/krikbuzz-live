@@ -35,11 +35,15 @@ export default function BallFeed({ balls, loading }) {
         <ol aria-label="Recent deliveries, newest first" className="divide-y divide-white/[0.06]">
           {newestFirst.map((ball) => {
             const outcome = outcomeLabel(ball)
+            const cycleLabel = ball.cycle === 0
+              ? `Legacy · Inn ${ball.innings}`
+              : `Cycle ${ball.cycle ?? '—'} · Inn ${ball.innings}`
             return (
               <li className="ball-row group" key={`${ball.matchId}-${ball.seq}`}>
                 <div className="ball-sequence">
                   <span>#{String(ball.seq).padStart(3, '0')}</span>
-                  <span>OV {ball.over}</span>
+                  <span>{cycleLabel}</span>
+                  <span>Over {ball.over}</span>
                 </div>
                 <span aria-label={ball.wicket ? 'Wicket' : `${ball.runs} runs`} className={`ball-badge ${outcome.style}`}>
                   {outcome.label}

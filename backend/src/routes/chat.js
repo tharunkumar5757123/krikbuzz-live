@@ -28,6 +28,9 @@ router.post("/:id/chat", authenticate, requireFan, chatRateLimit, async (req, re
     req.app.get("publish")?.(req.params.id, { type: "chat", chat: chat.toObject() });
     return res.status(201).json({ chat });
   } catch (error) {
+    if (error.code === "AI_MODERATION_UNAVAILABLE") {
+      return res.status(503).json({ error: error.message });
+    }
     return next(error);
   }
 });

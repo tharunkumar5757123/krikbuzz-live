@@ -19,13 +19,11 @@
 }
 
 html {
-  min-width: 320px;
   scroll-behavior: smooth;
   scroll-padding-top: 90px;
 }
 
 body {
-  min-width: 320px;
   min-height: 100vh;
   margin: 0;
 }
