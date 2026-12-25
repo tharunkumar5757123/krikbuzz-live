@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, ArrowDown, ChevronDown, CircleHelp, LogOut, Radio, ShieldCheck } from 'lucide-react'
+import { Activity, ArrowDown, ChevronDown, CircleHelp, ExternalLink, LogOut, Radio, ShieldCheck } from 'lucide-react'
 import './App.css'
 import AuthDialog from './components/AuthDialog'
 import AskMatch from './components/AskMatch'
@@ -90,6 +90,12 @@ function App() {
         </div>
       </header>
 
+      <nav aria-label="Mobile navigation" className="mobile-nav md:hidden">
+        <a className="mobile-nav-link mobile-nav-link-active" href="#top">Match centre</a>
+        <a className="mobile-nav-link" href="#predictions">Predictions</a>
+        <a className="mobile-nav-link" href="#community">Fan zone</a>
+      </nav>
+
       <main className="relative mx-auto w-full max-w-[1440px] px-4 pb-14 pt-7 sm:px-7 sm:pt-10 lg:px-10">
         <section className="mb-6 flex flex-wrap items-end justify-between gap-4 animate-rise-in" id="top">
           <div>
@@ -133,6 +139,7 @@ function App() {
               </div>
 
               <aside aria-label="Fan match tools" className="min-w-0 space-y-5 lg:col-span-5">
+                <div id="predictions">
                 <PredictionPanel
                   balls={balls}
                   key={`prediction-${match.matchId}:${match.cycle}`}
@@ -141,11 +148,13 @@ function App() {
                   onPredictionSaved={() => setLeaderboardRefresh((value) => value + 1)}
                   token={session?.token}
                 />
+                </div>
                 <Leaderboard
                   key={`leaderboard-${match.matchId}:${match.cycle}`}
                   matchId={match.matchId}
                   refreshKey={leaderboardRefresh}
                 />
+                <div id="community">
                 <FanChat
                   chatEvents={chatEvents}
                   matchId={match.matchId}
@@ -153,6 +162,7 @@ function App() {
                   token={session?.token}
                   user={session?.user}
                 />
+                </div>
               </aside>
             </div>
           </>
@@ -167,13 +177,32 @@ function App() {
           </section>
         ) : null}
 
-        <footer className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-white/[0.07] pt-5 text-xs text-slate-600 sm:flex-row">
-          <a className="brand-lockup brand-lockup-small" href="#top">
-            <span className="brand-mark"><Activity size={14} /></span>
-            <span className="brand-name">krikbuzz<span>live</span></span>
-          </a>
-          <p className="flex items-center gap-1.5"><ShieldCheck size={13} /> Built for fans. Powered by every ball.</p>
-          <span>DEMO MATCH · {match?.matchId || '—'} · CYCLE {match?.cycle || '—'}</span>
+        <footer className="site-footer">
+          <div className="footer-main">
+            <div className="footer-brand-block">
+              <a aria-label="Krikbuzz Live home" className="brand-lockup" href="#top">
+                <span className="brand-mark"><Activity size={17} strokeWidth={2.6} /></span>
+                <span className="brand-name">krikbuzz<span>live</span></span>
+              </a>
+              <p>Every delivery. Every reaction. All in one place.</p>
+            </div>
+            <nav aria-label="Footer navigation" className="footer-links">
+              <a href="#top">Match centre <ExternalLink aria-hidden="true" size={12} /></a>
+              <a href="#predictions">Predictions <ExternalLink aria-hidden="true" size={12} /></a>
+              <a href="#community">Fan zone <ExternalLink aria-hidden="true" size={12} /></a>
+            </nav>
+            <div className="footer-status">
+              <span className={`footer-status-dot ${connection === 'live' ? 'footer-status-live' : ''}`} />
+              <div>
+                <strong>{connection === 'live' ? 'Live connection' : connection === 'reconnecting' ? 'Reconnecting' : connection === 'offline' ? 'Connection offline' : 'Connecting to match'}</strong>
+                <span>{match?.matchId ? `Match ${match.matchId} · Cycle ${match.cycle}` : 'Match details will appear here'}</span>
+              </div>
+            </div>
+          </div>
+          <div className="footer-bottom">
+            <p><ShieldCheck aria-hidden="true" size={14} /> Built for fans. Powered by every ball.</p>
+            <span>© {new Date().getFullYear()} Krikbuzz Live <i>·</i> Demo match experience</span>
+          </div>
         </footer>
       </main>
 
