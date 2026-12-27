@@ -6,6 +6,16 @@ function formatTeam(team = '') {
 
 export default function Scoreboard({ match, connection, latestBall }) {
   const score = match?.inningsScores?.at(-1)
+  const currentCycle = match?.cycle || 1
+  const currentInnings = match?.innings || 1
+  const hasCurrentInningsBall = latestBall &&
+    (latestBall.cycle ?? currentCycle) === currentCycle &&
+    latestBall.innings === currentInnings
+  const awaitingFirstDelivery = (
+    match?.status === 'live' &&
+    !hasCurrentInningsBall &&
+    !(score?.legalBalls || score?.runs || score?.wickets)
+  )
   const battingTeam = score?.battingTeam || match?.teams?.[0] || 'India'
   const opponent = match?.teams?.find((team) => team !== battingTeam) || 'Australia'
   const connected = connection === 'live'
@@ -61,6 +71,11 @@ export default function Scoreboard({ match, connection, latestBall }) {
             <p className="mt-1 text-sm font-semibold text-slate-400">
               {score?.overs || '0.0'} <span className="text-slate-600">overs</span>
             </p>
+            {awaitingFirstDelivery && (
+              <p className="mt-2 text-xs font-semibold text-lime-100/70" role="status">
+                Waiting for the first delivery
+              </p>
+            )}
           </div>
 
           <div className="sm:text-right">
