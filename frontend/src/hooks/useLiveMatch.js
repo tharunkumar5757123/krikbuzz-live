@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiRequest, createMatchSocketUrl } from '../api'
+import { getContiguousBallPrefix } from '../utils/contiguousBalls'
 
 const BALL_HISTORY_LIMIT = 48
+const CATCH_UP_DELIVERY_INTERVAL_MS = 1500
 
 function calculateInningsScore(previous, ball) {
   const legalBalls = (previous?.legalBalls || 0) + (ball.legalBall ? 1 : 0)
@@ -93,6 +95,8 @@ export function useLiveMatch(matchId = 'demo', refreshKey = 0) {
     let socket
     let reconnectTimer
     let reconnectAttempt = 0
+    let lastBallAppliedAt = 0
+    const pendingBalls = new Map()
 
     async function loadMatch() {
       setLoading(true)
@@ -109,9 +113,28 @@ export function useLiveMatch(matchId = 'demo', refreshKey = 0) {
         const selectedMatch = matchList.find((item) => item.matchId === matchId)
         if (!selectedMatch) throw new Error('The demo match is not available yet.')
 
+        const scorecardSequence = selectedMatch.latestBall?.seq || 0
+        const ballHistory = [...ballData.balls]
+        if (
+          selectedMatch.latestBall &&
+          !ballHistory.some((ball) => ball.seq === scorecardSequence)
+        ) {
+          ballHistory.push(selectedMatch.latestBall)
+        }
+        ballHistory.sort((left, right) => left.seq - right.seq)
+
         setMatch(selectedMatch)
-        setBalls(ballData.balls.slice(-BALL_HISTORY_LIMIT))
-        latestSequence.current = ballData.balls.at(-1)?.seq || 0
+        setBalls(
+          ballHistory
+            .filter((ball) => ball.seq <= scorecardSequence)
+            .slice(-BALL_HISTORY_LIMIT),
+        )
+        latestSequence.current = scorecardSequence
+        const initialCatchUp = getContiguousBallPrefix(
+          ballHistory.filter((ball) => ball.seq > scorecardSequence),
+          scorecardSequence,
+        )
+        initialCatchUp.balls.forEach(applyBall)
         setLoading(false)
         connect()
       } catch (loadError) {
@@ -124,15 +147,45 @@ export function useLiveMatch(matchId = 'demo', refreshKey = 0) {
 
     function receiveBall(ball) {
       recoveryQueue.current = recoveryQueue.current.then(async () => {
-        if (!active || ball.seq <= latestSequence.current) return
-        if (latestSequence.current > 0 && ball.seq > latestSequence.current + 1) {
+        if (!active || !Number.isSafeInteger(ball.seq) || ball.seq <= latestSequence.current) return
+        let catchingUp = ball.seq > latestSequence.current + 1 || pendingBalls.size > 0
+        pendingBalls.set(ball.seq, ball)
+
+        while (active) {
+          const expectedSequence = latestSequence.current + 1
+
+          if (pendingBalls.has(expectedSequence)) {
+            const nextBall = pendingBalls.get(expectedSequence)
+            pendingBalls.delete(expectedSequence)
+            if (catchingUp && lastBallAppliedAt) {
+              const remainingDelay = CATCH_UP_DELIVERY_INTERVAL_MS - (Date.now() - lastBallAppliedAt)
+              if (remainingDelay > 0) {
+                await new Promise((resolve) => window.setTimeout(resolve, remainingDelay))
+              }
+              if (!active) break
+            }
+            applyBall(nextBall)
+            lastBallAppliedAt = Date.now()
+            setError('')
+            continue
+          }
+
           const recovery = await apiRequest(
             `/matches/${encodeURIComponent(matchId)}/balls?since=${latestSequence.current}`,
           )
-          recovery.balls.forEach(applyBall)
-          return
+          if (!active) break
+
+          const recovered = getContiguousBallPrefix(recovery.balls, latestSequence.current)
+          if (recovered.balls.length === 0) {
+            if (pendingBalls.size > 0) {
+              setError(`Live feed catch-up is waiting for delivery #${expectedSequence}.`)
+            }
+            break
+          }
+
+          catchingUp = true
+          recovered.balls.forEach((recoveredBall) => pendingBalls.set(recoveredBall.seq, recoveredBall))
         }
-        applyBall(ball)
       }).catch((recoveryError) => {
         if (active) setError(`Live feed catch-up failed: ${recoveryError.message}`)
       })
