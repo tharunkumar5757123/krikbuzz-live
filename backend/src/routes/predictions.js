@@ -24,35 +24,38 @@ router.post("/:id/predictions", authenticate, requireFan, async (req, res, next)
         .select("cycle innings legalBalls oversPerInnings status")
         .lean();
       if (!match) return { status: 404, body: { error: "Match not found" } };
-      if (match.status !== "live") {
+      const matchComplete = match.status === "complete";
+      if (match.status !== "live" && !matchComplete) {
         return { status: 409, body: { error: "Predictions are closed because the match is complete" } };
       }
-      const cycle = match.cycle || 1;
-      const currentOver = Math.floor(match.legalBalls / 6) + 1;
+      const cycle = (match.cycle || 1) + (matchComplete ? 1 : 0);
+      const targetInnings = matchComplete ? 1 : match.innings;
+      const legalBalls = matchComplete ? 0 : match.legalBalls;
+      const currentOver = Math.floor(legalBalls / 6) + 1;
       const currentOverStarted = await Ball.exists({
         matchId: req.params.id,
         cycle,
-        innings: match.innings,
+        innings: targetInnings,
         over: currentOver
       });
       const nextOver = currentOver + (currentOverStarted ? 1 : 0);
       if (nextOver > (match.oversPerInnings || 20)) {
         return { status: 409, body: { error: "There are no unstarted overs left in this innings" } };
       }
-      if (innings !== match.innings || over !== nextOver) {
+      if (innings !== targetInnings || over !== nextOver) {
         return {
           status: 409,
           body: { error: "Predictions are only accepted for the next unstarted over" }
         };
       }
-      if (await Ball.exists({ matchId: req.params.id, cycle, innings, over })) {
+      if (await Ball.exists({ matchId: req.params.id, cycle, innings: targetInnings, over })) {
         return { status: 409, body: { error: "Predictions are locked once the over starts" } };
       }
       const prediction = await Prediction.create({
         matchId: req.params.id,
         cycle,
         userId: req.user.id,
-        innings,
+        innings: targetInnings,
         over,
         bucket
       });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiRequest, createMatchSocketUrl } from '../api'
+import { getActiveInnings } from '../utils/activeInnings'
 import { getContiguousBallPrefix } from '../utils/contiguousBalls'
 
 const BALL_HISTORY_LIMIT = 48
@@ -64,15 +65,16 @@ export function useLiveMatch(matchId = 'demo', refreshKey = 0) {
           runRate: 0,
         })
       }
-      const activeScore = scores.find((score) => score.innings === ball.innings)
+      const activeInnings = getActiveInnings(current.innings, ball, startsNewCycle)
+      const activeScore = scores.find((score) => score.innings === activeInnings)
       return {
         ...current,
         cycle,
-        innings: ball.inningsEnded && !ball.matchEnded
-          ? nextInnings
-          : Math.max(current.innings || 1, ball.innings),
+        innings: activeInnings,
         status: ball.matchEnded ? 'complete' : 'live',
         inningsRuns: activeScore?.runs || 0,
+        legalBalls: activeScore?.legalBalls || 0,
+        wickets: activeScore?.wickets || 0,
         firstInningsScore: startsNewCycle ? null : ball.firstInningsScore ?? current.firstInningsScore ?? null,
         target: startsNewCycle ? null : ball.target ?? current.target ?? null,
         winner: ball.matchEnded ? ball.winner ?? null : startsNewCycle ? null : current.winner ?? null,

@@ -19,6 +19,9 @@ test("prediction insertion is serialized with a ball starting its over", async (
   ].map(([model, method]) => [model, method, model[method]]);
   let legalBalls = 0;
   let overStarted = false;
+  let matchCycle = 1;
+  let matchInnings = 1;
+  let matchStatus = "live";
   let releasePrediction;
   let signalPredictionCreated;
   const predictions = new Set();
@@ -37,21 +40,23 @@ test("prediction insertion is serialized with a ball starting its over", async (
   Match.findOne = () => ({
     select: () => ({
       lean: async () => ({
-        cycle: 1,
-        innings: 1,
+        cycle: matchCycle,
+        innings: matchInnings,
         legalBalls,
         oversPerInnings: 20,
-        status: "live"
+        status: matchStatus
       })
     })
   });
-  Ball.exists = async ({ innings, over }) => innings === 1 && over === 1 && overStarted;
+  Ball.exists = async ({ cycle, innings, over }) => (
+    cycle === 1 && innings === 1 && over === 1 && overStarted
+  );
   Prediction.create = async (prediction) => {
     if (!predictions.size) {
       signalPredictionCreated();
       await predictionGate;
     }
-    const key = `${prediction.matchId}:${prediction.userId}:${prediction.innings}:${prediction.over}`;
+    const key = `${prediction.matchId}:${prediction.cycle}:${prediction.userId}:${prediction.innings}:${prediction.over}`;
     if (predictions.has(key)) {
       const error = new Error("Duplicate prediction");
       error.code = 11000;
@@ -123,6 +128,21 @@ test("prediction insertion is serialized with a ball starting its over", async (
       { method: "POST", headers: fanHeaders(token), body: nextOverBody }
     );
     assert.equal(duplicate.status, 409);
+
+    matchStatus = "complete";
+    matchInnings = 2;
+    legalBalls = 120;
+    overStarted = false;
+    const nextMatchPrediction = await fetch(
+      `http://127.0.0.1:${server.address().port}/api/matches/demo/predictions`,
+      {
+        method: "POST",
+        headers: fanHeaders(token),
+        body: JSON.stringify({ innings: 1, over: 1, bucket: "0-5" })
+      }
+    );
+    assert.equal(nextMatchPrediction.status, 201);
+    assert.equal((await nextMatchPrediction.json()).prediction.cycle, matchCycle + 1);
   } finally {
     releasePrediction();
     await new Promise((resolve) => server.close(resolve));

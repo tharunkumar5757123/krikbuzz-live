@@ -1,25 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Check, LockKeyhole, Sparkles } from 'lucide-react'
 import { apiRequest } from '../api'
-
-function getNextOver(match, balls) {
-  const innings = match?.innings || 1
-  const cycle = match?.cycle || 1
-  const inningsScore = match?.inningsScores?.find((score) => score.innings === innings)
-  const legalBalls = inningsScore?.legalBalls ?? match?.legalBalls ?? 0
-  const currentOver = Math.floor(legalBalls / 6) + 1
-  const started = balls.some((ball) => (
-    (ball.cycle ?? cycle) === cycle && ball.innings === innings && ball.over === currentOver
-  ))
-  const over = currentOver + (started ? 1 : 0)
-  const oversPerInnings = match?.oversPerInnings || 20
-  return {
-    cycle,
-    innings,
-    over,
-    complete: match?.status === 'complete' || over > oversPerInnings || legalBalls >= oversPerInnings * 6,
-  }
-}
+import { getPredictionTarget } from '../utils/predictionTarget'
 
 const buckets = [
   { value: '0-5', label: '0–5', caption: 'A quiet over' },
@@ -28,7 +10,7 @@ const buckets = [
 ]
 
 export default function PredictionPanel({ match, balls, token, onNeedAuth, onPredictionSaved }) {
-  const target = useMemo(() => getNextOver(match, balls), [balls, match])
+  const target = useMemo(() => getPredictionTarget(match, balls), [balls, match])
   const targetKey = `${target.cycle}:${target.innings}:${target.over}`
   const [predictionState, setPredictionState] = useState({ key: '', selection: '', saved: false, pending: false, message: '', error: '' })
   const currentState = predictionState.key === targetKey
@@ -79,13 +61,15 @@ export default function PredictionPanel({ match, balls, token, onNeedAuth, onPre
       </div>
       <div className="prediction-target">
         <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Predicting</span>
-        <strong>Over {target.over}</strong>
+        <strong>
+          {target.complete
+            ? 'Innings complete'
+            : `Over ${target.over}`}
+        </strong>
         <span className="target-innings">
           {target.complete
-            ? match.status === 'complete'
-              ? 'Match complete · predictions closed'
-              : `Innings ${target.innings} complete · predictions closed`
-            : `Innings ${target.innings} · locks at first ball`}
+            ? 'Predictions closed'
+            : `${target.nextMatch ? 'Next match · ' : ''}Innings ${target.innings} · locks at first ball`}
         </span>
       </div>
 
